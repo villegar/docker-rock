@@ -14,6 +14,7 @@ environment needs to change.
 - [3. Make grove reachable from Opal](#3-make-grove-reachable-from-opal)
 - [4. Register grove in Opal](#4-register-grove-in-opal)
 - [5. Test from R](#5-test-from-r)
+- [6. Offline deployment](#6-offline-deployment)
 - [Troubleshooting](#troubleshooting)
 - [Make targets](#make-targets)
 
@@ -171,6 +172,75 @@ conns <- DSI::datashield.login(builder$build())
 DSI::datashield.pkg_status(conns)
 ```
 
+## 6. Offline deployment
+
+The recommended air-gapped workflow is to **build and validate the complete GROVE
+Docker image on a connected machine**, export it, then load that image on the
+offline Docker host. This avoids trying to resolve R packages or install Debian
+libraries without network access: the exported image already contains the
+installed R package tree and native geospatial libraries.
+
+### On a connected machine
+
+Run from this directory:
+
+```bash
+make prepare-offline
+```
+
+This builds the image using the normal build arguments, runs the existing package
+check and creates:
+
+- `offline-bundle/rock-grove-offline-bundle.tar.gz` — complete Docker image and
+  deployment metadata
+- `offline-bundle/SHA256SUMS` — checksum for the archive
+
+The bundle includes a recursive inventory of installed R `Depends`, `Imports`
+and `LinkingTo` dependencies for dsBase, dsTidyverse and dsGeospatial, plus an
+inventory of installed Debian packages. Optional R `Suggests` dependencies are
+not part of that runtime dependency report, although any such packages already
+installed in the image are included in the image itself.
+
+Copy **both** files to the offline host using approved transfer media. The image
+is exported for the selected `platform` (default `linux/amd64`); the target
+Docker host must support that architecture or compatible emulation.
+
+### On the offline host
+
+Ensure Docker Engine and Docker Compose v2 are installed. Copy this repository's
+`grove/` directory to the host, configure its environment file, then load and
+start the image:
+
+```bash
+cp .env.example .env
+# Edit .env and set secure credentials
+make install-offline OFFLINE_BUNDLE=/path/to/rock-grove-offline-bundle.tar.gz
+```
+
+**If Opal is also running as a Docker container on the same Docker host**, attach
+grove to Opal's Docker network after installation:
+
+```bash
+make connect-opal
+```
+
+This registers the `rock-grove` network alias so Opal can reach Rock at
+`http://rock-grove:8085/`. This is a separate post-installation step because the
+offline installer cannot assume which Docker network or Opal container is used.
+The attachment is lost if the grove container is re-created, so run
+`make connect-opal` again after recreating or upgrading the container. If Opal is
+on another host or installed natively, do not run this command; use the host
+address and published port described in section 3 instead.
+
+The installer verifies `SHA256SUMS`, loads the image with `docker load`, checks
+that the three DataSHIELD packages are available and starts Compose with
+`--pull never`. It does not build the image or contact Docker Hub, CRAN, GitHub
+or an APT repository.
+
+Keep the bundle, checksum and source revision together with the deployment
+record. Do not put `.env` or credentials on the transfer media unless that is
+part of your approved secure process.
+
 ## Troubleshooting
 
 | Symptom | Likely cause and fix |
@@ -199,6 +269,8 @@ docker logs <opal-container> 2>&1 | grep -i -E 'rock|app|discover'
 |---|---|
 | `make build-image` / `push-image` / `publish` / `remove-image` | Build, push or remove the Docker image |
 | `make check` | Print versions of the DataSHIELD packages in the image |
+| `make prepare-offline` | Build, validate and export an offline deployment bundle |
+| `make install-offline OFFLINE_BUNDLE=...` | Verify and load an offline bundle, then start GROVE |
 | `make up` / `down` / `stop` / `start` / `restart` / `logs` | Manage grove on its own |
 | `make connect-opal` | Attach the running grove to an existing Opal's Docker network (`connect_args="..."` for options) |
 | `make disconnect-opal` | Detach it again |

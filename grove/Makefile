@@ -6,6 +6,9 @@ docker_compose_opal_file ?= docker-compose.opal-network.yml
 name=datashield/rock-grove
 tag ?= 0.0.0.9000
 
+# Offline deployment bundle
+offline_bundle_dir ?= offline-bundle
+
 # Docker build configuration
 no_cache ?= false
 platform ?= linux/amd64
@@ -104,6 +107,19 @@ check:
 		print(packageVersion('dsGeospatial'))"
 
 # ---------------------------------------------------------------------------
+# OFFLINE DEPLOYMENT
+# ---------------------------------------------------------------------------
+# Build, validate and export the complete image plus dependency inventories.
+prepare-offline: build-image check
+	IMAGE=$(name):$(tag) PLATFORM=$(platform) bash scripts/prepare-offline.sh $(offline_bundle_dir)
+
+# Load a previously exported bundle on an offline host and start GROVE.
+# Example: make install-offline OFFLINE_BUNDLE=/media/usb/rock-grove-offline-bundle.tar.gz
+install-offline:
+	@test -n "$(OFFLINE_BUNDLE)" || (echo "Set OFFLINE_BUNDLE=/path/to/rock-grove-offline-bundle.tar.gz"; exit 2)
+	bash scripts/install-offline.sh "$(OFFLINE_BUNDLE)"
+
+# ---------------------------------------------------------------------------
 # CLEANUP
 # ---------------------------------------------------------------------------
 clean:
@@ -111,4 +127,4 @@ clean:
 
 .PHONY: build-image push-image publish remove-image \
 	config up down stop start restart pull logs build \
-	connect-opal disconnect-opal up-opal check clean
+	connect-opal disconnect-opal up-opal check prepare-offline install-offline clean
